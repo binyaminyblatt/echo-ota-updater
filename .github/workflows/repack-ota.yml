@@ -56,6 +56,7 @@ jobs:
       - name: Extract boot.img and read build metadata
         id: meta
         run: |
+          UPSTREAM_SHA256=$(sha256sum work/upstream.zip | awk '{print $1}')
           unzip -q work/upstream.zip boot.img -d work/
           BUILD_UTC="${{ inputs.build_datetime }}"
           if [ -z "$BUILD_UTC" ]; then
@@ -68,6 +69,7 @@ jobs:
           fi
           DATE_STR=$(date -u -d "@$BUILD_UTC" +%Y%m%d)
           OUT_NAME="lineage-${{ inputs.rom_version }}-${DATE_STR}-${{ inputs.romtype }}-cronos-rooted.zip"
+          echo "upstream_sha256=$UPSTREAM_SHA256" >> "$GITHUB_OUTPUT"
           echo "build_utc=$BUILD_UTC" >> "$GITHUB_OUTPUT"
           echo "date_str=$DATE_STR" >> "$GITHUB_OUTPUT"
           echo "out_name=$OUT_NAME" >> "$GITHUB_OUTPUT"
@@ -124,6 +126,8 @@ jobs:
             - **ROM Version:** `${{ inputs.rom_version }}` (`${{ inputs.romtype }}`)
             - **Build Timestamp:** `${{ steps.meta.outputs.build_utc }}`
             - **Magisk Baked In:** `${{ inputs.magisk_version }}`
+            - **Upstream URL:** `${{ inputs.rom_url }}`
+            - **Upstream Digest:** `sha256:${{ steps.meta.outputs.upstream_sha256 }}`
           files: |
             dist/${{ steps.meta.outputs.out_name }}
             dist/ota.json
