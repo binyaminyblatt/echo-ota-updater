@@ -11,21 +11,20 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 unzip -q -o "$MAGISK_APK" -d "$WORK_DIR/magisk"
 
-# Setup x86_64 host magiskboot and armeabi-v7a target binaries for cronos
+# Copy all armeabi-v7a binaries stripping lib*.so -> * (handles Magisk v28+ libmagisk.so and legacy libmagisk32.so)
+for f in "$WORK_DIR/magisk/lib/armeabi-v7a"/lib*.so; do
+  [ -e "$f" ] || continue
+  name="$(basename "$f")"
+  name="${name#lib}"
+  name="${name%.so}"
+  cp "$f" "$WORK_DIR/$name"
+done
+
+# Override magiskboot with x86_64 host binary for Linux CI
 cp "$WORK_DIR/magisk/lib/x86_64/libmagiskboot.so" "$WORK_DIR/magiskboot"
 chmod +x "$WORK_DIR/magiskboot"
 
-cp "$WORK_DIR/magisk/lib/armeabi-v7a/libmagisk32.so" "$WORK_DIR/magisk32"
-cp "$WORK_DIR/magisk/lib/armeabi-v7a/libmagiskinit.so" "$WORK_DIR/magiskinit"
-cp "$WORK_DIR/magisk/assets/stub.apk" "$WORK_DIR/stub.apk"
-cp "$WORK_DIR/magisk/assets/boot_patch.sh" "$WORK_DIR/boot_patch.sh"
-cp "$WORK_DIR/magisk/assets/util_functions.sh" "$WORK_DIR/util_functions.sh"
-
-# Check if 64-bit binary exists (cronos is 32-bit armeabi-v7a, so magisk64 is not used)
-if [ -f "$WORK_DIR/magisk/lib/armeabi-v7a/libmagisk64.so" ]; then
-  cp "$WORK_DIR/magisk/lib/armeabi-v7a/libmagisk64.so" "$WORK_DIR/magisk64"
-fi
-
+cp "$WORK_DIR/magisk/assets/"* "$WORK_DIR/" 2>/dev/null || true
 cp "$BOOT_IMG" "$WORK_DIR/boot.img"
 
 pushd "$WORK_DIR" >/dev/null
@@ -35,8 +34,7 @@ export PATCHVBMETAFLAG=false
 export RECOVERYMODE=false
 export LEGACYSAR=false
 
-# boot_patch.sh expects SOURCEDIR=. and OUTFD=/dev/null on non-recovery hosts
-# Stub ui_print and abort so util_functions.sh works cleanly on Linux
+# Stub ui_print/abort/getprop so boot_patch.sh + util_functions.sh run cleanly on Linux
 cat > "$WORK_DIR/run_patch.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
