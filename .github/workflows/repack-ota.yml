@@ -1,0 +1,129 @@
+name: Repack & Publish Rooted LineageOS OTA
+
+on:
+  workflow_dispatch:
+    inputs:
+      rom_url:
+        description: "Direct URL to upstream cronos LineageOS .zip"
+        required: true
+        type: string
+      magisk_version:
+        description: "Magisk version tag to bake into boot.img"
+        required: true
+        default: "v31.1"
+        type: string
+      rom_version:
+        description: "LineageOS version (e.g. 18.1)"
+        required: true
+        default: "18.1"
+        type: string
+      romtype:
+        description: "Release type matching ro.lineage.releasetype (e.g. UNOFFICIAL)"
+        required: true
+        default: "UNOFFICIAL"
+        type: string
+      build_datetime:
+        description: "Unix timestamp (UTC) for ro.build.date.utc; leave empty to read from zip build.prop"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  repack-ota:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python & cryptography
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install cryptography
+
+      - name: Download upstream ROM and Magisk APK
+        run: |
+          mkdir -p work
+          curl -fL -o work/upstream.zip "${{ inputs.rom_url }}"
+          MAGISK_VER="${{ inputs.magisk_version }}"
+          curl -fL -o work/Magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/${MAGISK_VER}/Magisk-${MAGISK_VER}.apk"
+
+      - name: Extract boot.img and read build metadata
+        id: meta
+        run: |
+          unzip -q work/upstream.zip boot.img -d work/
+          BUILD_UTC="${{ inputs.build_datetime }}"
+          if [ -z "$BUILD_UTC" ]; then
+            # Try reading ro.build.date.utc from META-INF/com/android/metadata
+            if unzip -p work/upstream.zip META-INF/com/android/metadata 2>/dev/null | grep -q "post-timestamp="; then
+              BUILD_UTC=$(unzip -p work/upstream.zip META-INF/com/android/metadata | grep "post-timestamp=" | head -n1 | cut -d= -f2 | tr -d '\r')
+            else
+              BUILD_UTC=$(date +%s)
+            fi
+          fi
+          DATE_STR=$(date -u -d "@$BUILD_UTC" +%Y%m%d)
+          OUT_NAME="lineage-${{ inputs.rom_version }}-${DATE_STR}-${{ inputs.romtype }}-cronos-rooted.zip"
+          echo "build_utc=$BUILD_UTC" >> "$GITHUB_OUTPUT"
+          echo "date_str=$DATE_STR" >> "$GITHUB_OUTPUT"
+          echo "out_name=$OUT_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Patch boot.img with Magisk
+        run: |
+          chmod +x scripts/patch_boot.sh
+          scripts/patch_boot.sh work/boot.img work/Magisk.apk work/boot-patched.img
+
+      - name: Repack ROM zip with rooted boot.img
+        run: |
+          cp work/upstream.zip work/unsigned.zip
+          cp work/boot-patched.img boot.img
+          zip -f work/unsigned.zip boot.img || zip -u work/unsigned.zip boot.img
+          rm -f boot.img
+
+      - name: Sign OTA zip
+        env:
+          OTA_CERT_PEM: ${{ secrets.OTA_CERT_PEM }}
+          OTA_KEY_PK8_B64: ${{ secrets.OTA_KEY_PK8_B64 }}
+        run: |
+          printf '%s' "$OTA_CERT_PEM" > work/ota.x509.pem
+          printf '%s' "$OTA_KEY_PK8_B64" | base64 -d > work/ota.pk8
+          mkdir -p dist
+          python3 scripts/sign_ota.py work/unsigned.zip "dist/${{ steps.meta.outputs.out_name }}" \
+            --cert work/ota.x509.pem --key work/ota.pk8
+          rm -f work/ota.x509.pem work/ota.pk8
+
+      - name: Generate ota.json metadata
+        run: |
+          OUT_FILE="dist/${{ steps.meta.outputs.out_name }}"
+          SHA256=$(sha256sum "$OUT_FILE" | awk '{print $1}')
+          SIZE=$(stat -c%s "$OUT_FILE")
+          cat > dist/ota.json <<EOF
+          {
+            "datetime": ${{ steps.meta.outputs.build_utc }},
+            "filename": "${{ steps.meta.outputs.out_name }}",
+            "id": "${SHA256}",
+            "romtype": "${{ inputs.romtype }}",
+            "size": ${SIZE},
+            "version": "${{ inputs.rom_version }}",
+            "magisk": "${{ inputs.magisk_version }}"
+          }
+          EOF
+          cat dist/ota.json
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "cronos-${{ steps.meta.outputs.date_str }}-${{ steps.meta.outputs.build_utc }}"
+          name: "LineageOS ${{ inputs.rom_version }} (${{ steps.meta.outputs.date_str }}) - Rooted ${{ inputs.magisk_version }}"
+          body: |
+            Automated Magisk-rooted OTA repackage for Amazon Echo Show 5 2nd Gen (`cronos`).
+            - **ROM Version:** `${{ inputs.rom_version }}` (`${{ inputs.romtype }}`)
+            - **Build Timestamp:** `${{ steps.meta.outputs.build_utc }}`
+            - **Magisk Baked In:** `${{ inputs.magisk_version }}`
+          files: |
+            dist/${{ steps.meta.outputs.out_name }}
+            dist/ota.json

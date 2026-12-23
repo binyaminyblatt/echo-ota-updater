@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "echo-ota",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-23",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "routes": [
+    {
+      "pattern": "echo-ota.blattfam.fun",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "GITHUB_REPO": "binyaminyblatt/echo-ota-updater"
+  }
+}

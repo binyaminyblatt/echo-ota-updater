@@ -1,0 +1,6 @@
+id=echo_ota_updater
+name=Echo OTA Updater
+version=v1.0.0
+versionCode=100
+author=Binyamin Blatt
+description=Configures lineage.updater.uri and otacerts.zip for Echo Show 5 (cronos) custom rooted OTAs

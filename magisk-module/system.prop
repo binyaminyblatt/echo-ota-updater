@@ -1,0 +1,1 @@
+lineage.updater.uri=https://echo-ota.blattfam.fun/api/v1/{device}/{type}/{incr}
