@@ -37,12 +37,13 @@ export LEGACYSAR=false
 # Stub ui_print/abort/getprop so boot_patch.sh + util_functions.sh run cleanly on Linux
 cat > "$WORK_DIR/run_patch.sh" <<'EOF'
 #!/usr/bin/env bash
-set -euo pipefail
+set -eo pipefail
 ui_print() { echo "[magisk] $*"; }
 abort() { echo "[magisk ERROR] $*" >&2; exit 1; }
 getprop() { echo ""; }
+export -f ui_print abort getprop
 export BOOTMODE=false
-. ./boot_patch.sh ./boot.img
+bash ./boot_patch.sh ./boot.img
 EOF
 chmod +x "$WORK_DIR/run_patch.sh"
 "$WORK_DIR/run_patch.sh"
