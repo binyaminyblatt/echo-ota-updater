@@ -17,6 +17,12 @@
       "custom_domain": true
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "OTA_KV",
+      "id": "71996cbb1332440b961de238ba1afe67"
+    }
+  ],
   "vars": {
     "GITHUB_REPO": "binyaminyblatt/echo-ota-updater"
   }
